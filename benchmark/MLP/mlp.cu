@@ -26,13 +26,20 @@ __global__ void matrix_mul_gpu(int64_t *M, int64_t *N, int64_t *P, int64_t width
     }
 }
 
+void mkfile(char* fileName) {
+    FILE* file = fopen(fileName, "w");
+    if (file != NULL) std::cout << fileName << "WLZ: Creating " << fileName << std::endl;
+    fclose(file);
+}
+
 int Row_A = 0, Col_A = 0, Row_B = 0, Col_B = 0;
 int main(int argc, char **argv) {
-    while (1) {
-        char *fileName = new char[100];
-        // 读取本进程所代表的chiplet编号
-        int srcX = atoi(argv[1]);
-        int srcY = atoi(argv[2]);
+    // while (1) {
+    // 读取本进程所代表的chiplet编号
+    int srcX = atoi(argv[1]);
+    int srcY = atoi(argv[2]);
+    int target_round = srcX==0 && srcY==4?3:(2-srcX)*3;
+    for(int round = 0; round < target_round; round++) {
         int64_t *size_A = new int64_t[2];
         int64_t *size_B = new int64_t[2];
         int64_t *Size_A, *Size_B;
@@ -48,6 +55,13 @@ int main(int argc, char **argv) {
         Col_A = size_A[1];
         Row_B = size_B[0];
         Col_B = size_B[1];
+
+        std::cout << "调试信息 - 矩阵维度:" << std::endl;
+        std::cout << "矩阵A的行数 (Row_A): " << Row_A << std::endl;
+        std::cout << "矩阵A的列数 (Col_A): " << Col_A << std::endl;
+        std::cout << "矩阵B的行数 (Row_B): " << Row_B << std::endl;
+        std::cout << "矩阵B的列数 (Col_B): " << Col_B << std::endl;
+        std::cout << "------------------------" << std::endl;
         int64_t *C = (int64_t *)malloc(sizeof(int64_t) * Col_B * Row_A);
         int64_t *A = (int64_t *)malloc(sizeof(int64_t) * Row_A * Col_A);
 
@@ -55,7 +69,6 @@ int main(int argc, char **argv) {
         cudaMalloc((void **)&d_dataA, sizeof(int64_t) * Row_A * Col_A);
         cudaMalloc((void **)&d_dataB, sizeof(int64_t) * Row_B * Col_B);
         cudaMalloc((void **)&d_dataC, sizeof(int64_t) * Col_B * Row_A);
-
         receiveMessage(srcX, srcY, 0, 0, d_dataA, Col_A * Row_A * sizeof(int64_t));
         receiveMessage(srcX, srcY, 0, 0, d_dataB, Col_B * Row_B * sizeof(int64_t));
 
@@ -72,8 +85,10 @@ int main(int argc, char **argv) {
         // dim3 blockNumber(1);
         dim3 blockNumber((Col_B + threadPerBlock.x - 1) / threadPerBlock.x,
                          (Row_A + threadPerBlock.y - 1) / threadPerBlock.y);
+        std::cout << "Enter matrix_mul_gpu" << std::endl;
         matrix_mul_gpu<<<blockNumber, threadPerBlock>>>(d_dataA, d_dataB, d_dataC, Col_A, Row_A,
                                                         Col_B);
+        std::cout << "Exit matrix_mul_gpu" << std::endl;
         cudaMemcpy(C, d_dataC, sizeof(int64_t) * Row_A * Col_B, cudaMemcpyDeviceToHost);
         for (int64_t i = 0; i < Row_A * Col_B; i++) {
             std::cout << C[i];
@@ -82,10 +97,17 @@ int main(int argc, char **argv) {
             else
                 std::cout << " ";
         }
+
+        char *fileName = new char[100];
+        sprintf(fileName, "../cpuRead%d_%d_0_0", srcX, srcY);
+        mkfile(fileName);
+
         sendMessage(0, 0, srcX, srcY, d_dataC, Row_A * Col_B * sizeof(int64_t));
+
         cudaFree(d_dataA);
         cudaFree(d_dataB);
         cudaFree(d_dataC);
     }
+    std::cout << "thread end" << std::endl;
     return 0;
 }

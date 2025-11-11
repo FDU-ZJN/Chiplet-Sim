@@ -31,7 +31,7 @@ void mkfile(char* fileName) {
 }
 bool checkfile(int srcX, int srcY, int dstX, int dstY) {
     char* fileName = new char[100];
-    sprintf(fileName, "./cpuRead%d_%d_%d_%d", srcX, srcY, dstX, dstY);
+    sprintf(fileName, "../cpuRead%d_%d_%d_%d", srcX, srcY, dstX, dstY);
     FILE* file = fopen(fileName, "r");
     delete[] fileName;
     if (file == NULL)
@@ -124,6 +124,7 @@ void IntToDouble(double* mat1, int64_t* mat2, int size) {
 
 void GpuMultiply(double* mat1, double* mat2, int fst_Row, int fst_Col, int sec_Row, int sec_Col,
                  std::vector<std::vector<double>>& Res, int dstX, int dstY) {
+    std::cout << "ZJN: Enter GpuMultiply" << std::endl;
     int64_t* Mat1 = new int64_t[fst_Row * fst_Col];
     int64_t* Mat2 = new int64_t[sec_Row * sec_Col];
     int64_t* Mat1_size = new int64_t[2];
@@ -143,7 +144,7 @@ void GpuMultiply(double* mat1, double* mat2, int fst_Row, int fst_Col, int sec_R
     std::cout << "##########################################" << std::endl;
     InterChiplet::sendMessage(dstX, dstY, srcX, srcY, Mat2, sec_Row * sec_Col * sizeof(int64_t));
     std::cout << "##########################################" << std::endl;
-    bool file = 1;
+    bool file = 0;
     while (file == 0) {
         file = checkfile(dstX, dstY, srcX, srcY);
     }
@@ -203,9 +204,11 @@ void ToGPU(double* mat1, double* mat2, int fst_Row, int fst_Col, int sec_Row, in
     int dstX = 0;
     if (gpu_num == 2) {
         dstX = 1;
+        std::cout << "WLZ: We are now invoking GPU row 2 !!!!!" << std::endl;
     }
     std::vector<std::thread> THREAD;
     std::vector<std::vector<std::vector<double>>> res;
+    std::cout << "ZJN: Dev1 Size " << dev1.size() << std::endl;
     for (size_t i = 0; i < dev1.size(); i++) {
         std::vector<std::vector<double>> res_temp(dev1[i].size(),
                                                   std::vector<double>(dev2[i][0].size()));
@@ -216,16 +219,24 @@ void ToGPU(double* mat1, double* mat2, int fst_Row, int fst_Col, int sec_Row, in
         vectorToDouble(dev1[i], Dev1);
         double* Dev2 = new double[dev2[i].size() * dev2[i][0].size()];
         vectorToDouble(dev2[i], Dev2);
-        // GpuMultiply(Dev1,Dev2,dev1[i].size(),dev1[i][0].size(),dev2[i].size(),dev2[i][0].size(),std::ref(res[i]),dstX,i+1);
+        GpuMultiply(Dev1,Dev2,dev1[i].size(),dev1[i][0].size(),dev2[i].size(),dev2[i][0].size(),std::ref(res[i]),dstX,i+1);
         // std::thread
         // t(&BPNeuralNetwork::GpuMultiply,this,Dev1,Dev2,dev1[i].size(),dev1[i][0].size(),dev2[i].size(),dev2[i][0].size(),std::ref(res[i]),dstX,i+1);
-        THREAD.push_back(std::thread(GpuMultiply, Dev1, Dev2, dev1[i].size(), dev1[i][0].size(),
-                                     dev2[i].size(), dev2[i][0].size(), std::ref(res[i]), dstX,
-                                     i + 1));
+        // std::cout << "ZJN: THREAD push " << std::endl;
+//         try {
+//     THREAD.push_back(std::thread(GpuMultiply, Dev1, Dev2, dev1[i].size(), dev1[i][0].size(),
+//                                      dev2[i].size(), dev2[i][0].size(), std::ref(res[i]), dstX,
+//                                      i + 1));
+//     std::cout << "ZJN: THREAD push success" << std::endl;
+// } catch (const std::exception& e) {
+//     std::cout << "ZJN: THREAD create failed: " << e.what() << std::endl;
+// }
+        std::cout << "ZJN: THREAD push success" << std::endl;
     }
     for (auto& i : THREAD) {
         i.join();
     }
+    std::cout << "ZJN: THREAD join success" << std::endl;
     Res = res[0];
     for (size_t i = 1; i < res.size(); i++) {
         for (size_t j = 0; j < res[i].size(); j++) {
@@ -324,12 +335,13 @@ std::vector<std::vector<double>> forward(std::vector<std::vector<double>>& x) {
     T(A, x, Row, Col);
     // std::cout<<"#############################################"<<std::endl;
     activations.push_back(a1);
+    std::cout << "WLZ: Weight Size " << weight.size() << std::endl;
     for (size_t i = 0; i < weight.size(); i++) {
         double* Weight = new double[weight[i].size() * weight[i][0].size()];
         vectorToDouble(weight[i], Weight);
         std::vector<std::vector<double>> DotRns;
         ToGPU(Weight, A, weight[i].size(), weight[i][0].size(), Col, Row, DotRns, 1);
-        std::cout << "#############################################" << std::endl;
+        std::cout << "###################### Forward #######################" << std::endl;
         for (size_t m = 0; m < DotRns.size(); m++) {
             for (size_t n = 0; n < DotRns[m].size(); n++) {
                 DotRns[m][n] += biases[i][m][0];
@@ -372,6 +384,7 @@ void backward(std::vector<std::vector<double>> x, std::vector<std::vector<double
     deltas.push_back(d_temp);
 
     std::vector<std::vector<std::vector<double>>> grads_weights, grads_biases;
+    std::cout << "WLZ: Weight Size " << weight.size() << std::endl;
     for (int i = weight.size() - 1; i >= 0; i--) {
         // double* Deltas=new
         // double[deltas[deltas.size()-1].size()*deltas[deltas.size()-1][0].size()];
@@ -404,17 +417,19 @@ void backward(std::vector<std::vector<double>> x, std::vector<std::vector<double
         T2(Weight, weight[i], weight[i].size(), weight[i][0].size());
         std::vector<std::vector<double>> deltas_pre;
         std::vector<std::vector<double>> dw;
-        std::thread t1(ToGPU, Weight, Dz, weight[i][0].size(), weight[i].size(), dz.size(),
-                       dz[0].size(), std::ref(deltas_pre), 1);
+        ToGPU(Weight, Dz, weight[i][0].size(), weight[i].size(), dz.size(), dz[0].size(), std::ref(deltas_pre), 1);
+        ToGPU(Dz, Activations_i, dz.size(), dz[0].size(), activations[i][0].size(), activations[i].size(), std::ref(dw), 2);
+        // std::thread t1(ToGPU, Weight, Dz, weight[i][0].size(), weight[i].size(), dz.size(),
+        //                dz[0].size(), std::ref(deltas_pre), 1);
         // GpuMultiply(Weight,Dz,weight[i][0].size(),weight[i].size(),dz.size(),dz[0].size(),std::ref(deltas_pre),1);
-        std::thread t2(ToGPU, Dz, Activations_i, dz.size(), dz[0].size(), activations[i][0].size(),
-                       activations[i].size(), std::ref(dw), 2);
+        // std::thread t2(ToGPU, Dz, Activations_i, dz.size(), dz[0].size(), activations[i][0].size(),
+        //                activations[i].size(), std::ref(dw), 2);
         std::cout
             << "***********************************************************************************"
             << i << std::endl;
         // GpuMultiply(Dz,Activations_i,dz.size(),dz[0].size(),activations[i][0].size(),activations[i].size(),std::ref(dw),1);
-        t1.join();
-        t2.join();
+        // t1.join();
+        // t2.join();
         deltas.push_back(deltas_pre);
         for (size_t i = 0; i < dw.size(); i++) {
             for (size_t j = 0; j < dw[i].size(); j++) {
@@ -453,7 +468,7 @@ void backward(std::vector<std::vector<double>> x, std::vector<std::vector<double
 }
 
 void train(std::vector<std::vector<double>>& x, std::vector<std::vector<double>> y,
-           int num_iterations = 1000, double learning_rate = 0.1) {
+           int num_iterations = 1, double learning_rate = 0.1) {
     for (int i = 0; i < num_iterations; i++) {
         forward(x);
         backward(x, y, learning_rate);
@@ -579,7 +594,7 @@ bool readDataFromJSON(const std::string& filename, std::vector<std::vector<doubl
 int main(int argc, char** argv) {
     char* fileName = new char[100];
     sprintf(fileName, "start running");
-    // mkfile(fileName);
+    mkfile(fileName);
     int srcX = 0;
     int srcY = 0;
     std::vector<int> hidden_size;
@@ -598,4 +613,5 @@ int main(int argc, char** argv) {
     delfile(fileName);
     delete[] fileName;
     fileName = NULL;
+    return 0;
 }
